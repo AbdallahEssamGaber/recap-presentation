@@ -1,0 +1,46 @@
+<!doctype html>
+<html lang="ar" dir="rtl">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <title>iSchool Recap Generator</title>
+    <link rel="icon" href="/ischool-logo.png" type="image/png" />
+    <style>
+      body{font-family:Segoe UI,Tahoma,sans-serif;margin:0;background:#f5fbff;color:#13213a}
+      .top{position:sticky;top:0;background:#fff;border-bottom:1px solid #c9e1f4;padding:10px 16px;display:flex;justify-content:space-between;align-items:center;gap:12px;z-index:4}
+      .brand{display:flex;align-items:center;gap:10px}.brand img{width:40px;height:40px}
+      .btn{border:0;border-radius:9px;padding:9px 12px;font-weight:700;cursor:pointer}
+      .page{max-width:900px;margin:14px auto;padding:0 14px}.card{background:#fff;border:1px solid #c9e1f4;border-radius:12px;padding:14px}
+      .hidden{display:none}.row{display:flex;gap:8px;flex-wrap:wrap;align-items:center}
+      input[type=file]{border:1px solid #b1d1e6;border-radius:10px;padding:8px;background:#fff}
+      .list{display:grid;gap:8px;margin-top:12px}.item{border:1px solid #c9e1f4;border-radius:10px;padding:10px;background:#fff}
+      .bar{height:8px;background:#e5f2ff;border-radius:999px;overflow:hidden;margin-top:6px}.fill{height:100%;background:#056fec;width:0%}
+      .actions a{font-size:.85rem;font-weight:700;margin-left:8px}
+    </style>
+  </head>
+  <body>
+    <div class="top">
+      <div class="brand"><img src="/ischool-logo.png" alt="logo" /><div><b>iSchool</b><div style="font-size:.8rem;color:#47627d">مولّد عروض المراجعة</div></div></div>
+    </div>
+    <div class="page">
+      <section class="card">
+        <h3 style="margin:0 0 10px">رفع ملف PDF للمراجعة</h3>
+        <div class="row">
+          <input id="recapFiles" type="file" multiple accept="application/pdf,.pdf" />
+          <button id="recapStart" class="btn" style="background:#056fec;color:#fff">رفع الملفات</button>
+        </div>
+        <div id="recapList" class="list"></div>
+      </section>
+    </div>
+    <script>
+      const recapFiles=document.getElementById("recapFiles"),recapStart=document.getElementById("recapStart"),recapList=document.getElementById("recapList");
+      let jobs=new Map(),es=null;
+      const stageMap={queued:8,gemini:40,gamma_create:66,gamma_poll:90,done:100,failed:100};
+      function p(v){return Math.max(4,Math.min(100,stageMap[v]||10))}
+      function stageLabel(s){const m={queued:"في الانتظار",gemini:"استخراج المحتوى",gamma_create:"إنشاء العرض",gamma_poll:"تجهيز الملف",done:"اكتمل",failed:"فشل"};return m[s]||s||""}
+      function renderJobs(){recapList.innerHTML="";jobs.forEach((j,id)=>{const d=document.createElement("div");d.className="item";const ok=j.status==="completed";d.innerHTML=`<div><b>${j.filename||"PDF"}</b></div><div>المرحلة: ${stageLabel(j.stage||j.status)}</div><div class="bar"><div class="fill" style="width:${p(j.stage)}%;${j.status==="failed"?"background:#dc2626":ok?"background:#16a34a":""}"></div></div>${j.error&&j.status!=="completed"?`<div style='color:#b42318;margin-top:6px'>${j.error}</div>`:""}<div class="actions" style="margin-top:8px;${ok?"":"display:none"}"><a href="${j.gamma_url||j.result_url||"#"}" target="_blank">فتح في Gamma</a><a href="${j.export_url||j.result_url||`/api/jobs/${id}/download?job_token=${encodeURIComponent(j.job_token||"")}`}" target="_blank">تحميل PDF</a></div>`;recapList.appendChild(d);});}
+      function startStream(){if(es){es.close();es=null}const refs=[];jobs.forEach((j,id)=>{if(j.job_token)refs.push(`${id}:${j.job_token}`)});if(!refs.length)return;const q=new URLSearchParams();refs.forEach(r=>q.append("job_refs",r));es=new EventSource(`/api/stream/jobs?${q.toString()}`);es.onmessage=(e)=>{try{const payload=JSON.parse(e.data||"{}");(payload.jobs||[]).forEach((it)=>{if(!it.job_id)return;jobs.set(it.job_id,{...jobs.get(it.job_id),...it,filename:it.original_filename||jobs.get(it.job_id)?.filename||"PDF"});});renderJobs();}catch{}}}
+      recapStart.onclick=async()=>{const files=[...(recapFiles.files||[])];if(!files.length)return;if(files.some(f=>!f.name.toLowerCase().endsWith(".pdf"))){alert("يُسمح بملفات PDF فقط.");return;}const fd=new FormData();files.forEach(f=>fd.append("files",f));recapStart.disabled=true;try{const r=await fetch("/api/upload",{method:"POST",body:fd});const d=await r.json();if(!r.ok)throw new Error(d.detail||"فشل الرفع.");(d.jobs||[]).forEach(j=>jobs.set(j.job_id,{filename:j.filename,job_token:j.job_token,status:"queued",stage:"queued"}));renderJobs();startStream();recapFiles.value="";}catch(e){alert(e.message||"فشل الرفع.");}finally{recapStart.disabled=false;}};
+    </script>
+  </body>
+</html>
