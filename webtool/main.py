@@ -12,6 +12,7 @@ from concurrent.futures import ThreadPoolExecutor
 from io import BytesIO
 from pathlib import Path
 from urllib.parse import quote
+from xml.sax.saxutils import escape as xml_escape
 
 import requests
 from dotenv import load_dotenv
@@ -336,6 +337,107 @@ def _job_download_name(job: dict, fallback: str = "gamma-result") -> str:
     safe_name = Path(original_name).name
     base_name = Path(safe_name).stem or fallback
     return f"RECAP-{base_name}.pdf"
+
+
+def _xlsx_col_name(index: int) -> str:
+    name = ""
+    i = index
+    while i > 0:
+        i, rem = divmod(i - 1, 26)
+        name = chr(65 + rem) + name
+    return name
+
+
+def _xlsx_inline_cell(col_index: int, row_index: int, value: str) -> str:
+    col = _xlsx_col_name(col_index)
+    safe_value = xml_escape(value or "")
+    return (
+        f'<c r="{col}{row_index}" t="inlineStr">'
+        f'<is><t xml:space="preserve">{safe_value}</t></is>'
+        "</c>"
+    )
+
+
+def _build_links_workbook(rows: list[dict[str, str]]) -> bytes:
+    header = ["Name", "Gamma Link", "PPTX Link"]
+    all_rows = [header] + [
+        [row.get("name", ""), row.get("gamma_link", ""), row.get("pdf_link", "")]
+        for row in rows
+    ]
+
+    sheet_rows: list[str] = []
+    for r_idx, row_values in enumerate(all_rows, start=1):
+        cells = "".join(
+            _xlsx_inline_cell(c_idx, r_idx, str(value or ""))
+            for c_idx, value in enumerate(row_values, start=1)
+        )
+        sheet_rows.append(f'<row r="{r_idx}">{cells}</row>')
+
+    sheet_xml = (
+        '<?xml version="1.0" encoding="UTF-8" standalone="yes"?>'
+        '<worksheet xmlns="http://schemas.openxmlformats.org/spreadsheetml/2006/main">'
+        "<sheetData>"
+        + "".join(sheet_rows)
+        + "</sheetData>"
+        "</worksheet>"
+    )
+
+    content_types = """<?xml version="1.0" encoding="UTF-8" standalone="yes"?>
+<Types xmlns="http://schemas.openxmlformats.org/package/2006/content-types">
+  <Default Extension="rels" ContentType="application/vnd.openxmlformats-package.relationships+xml"/>
+  <Default Extension="xml" ContentType="application/xml"/>
+  <Override PartName="/xl/workbook.xml" ContentType="application/vnd.openxmlformats-officedocument.spreadsheetml.sheet.main+xml"/>
+  <Override PartName="/xl/worksheets/sheet1.xml" ContentType="application/vnd.openxmlformats-officedocument.spreadsheetml.worksheet+xml"/>
+  <Override PartName="/xl/styles.xml" ContentType="application/vnd.openxmlformats-officedocument.spreadsheetml.styles+xml"/>
+  <Override PartName="/docProps/core.xml" ContentType="application/vnd.openxmlformats-package.core-properties+xml"/>
+  <Override PartName="/docProps/app.xml" ContentType="application/vnd.openxmlformats-officedocument.extended-properties+xml"/>
+</Types>"""
+    package_rels = """<?xml version="1.0" encoding="UTF-8" standalone="yes"?>
+<Relationships xmlns="http://schemas.openxmlformats.org/package/2006/relationships">
+  <Relationship Id="rId1" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/officeDocument" Target="xl/workbook.xml"/>
+  <Relationship Id="rId2" Type="http://schemas.openxmlformats.org/package/2006/relationships/metadata/core-properties" Target="docProps/core.xml"/>
+  <Relationship Id="rId3" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/extended-properties" Target="docProps/app.xml"/>
+</Relationships>"""
+    workbook = """<?xml version="1.0" encoding="UTF-8" standalone="yes"?>
+<workbook xmlns="http://schemas.openxmlformats.org/spreadsheetml/2006/main" xmlns:r="http://schemas.openxmlformats.org/officeDocument/2006/relationships">
+  <sheets>
+    <sheet name="Gamma Links" sheetId="1" r:id="rId1"/>
+  </sheets>
+</workbook>"""
+    workbook_rels = """<?xml version="1.0" encoding="UTF-8" standalone="yes"?>
+<Relationships xmlns="http://schemas.openxmlformats.org/package/2006/relationships">
+  <Relationship Id="rId1" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/worksheet" Target="worksheets/sheet1.xml"/>
+  <Relationship Id="rId2" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/styles" Target="styles.xml"/>
+</Relationships>"""
+    styles = """<?xml version="1.0" encoding="UTF-8" standalone="yes"?>
+<styleSheet xmlns="http://schemas.openxmlformats.org/spreadsheetml/2006/main">
+  <fonts count="1"><font><sz val="11"/><name val="Calibri"/></font></fonts>
+  <fills count="1"><fill><patternFill patternType="none"/></fill></fills>
+  <borders count="1"><border/></borders>
+  <cellStyleXfs count="1"><xf/></cellStyleXfs>
+  <cellXfs count="1"><xf xfId="0"/></cellXfs>
+</styleSheet>"""
+    core = """<?xml version="1.0" encoding="UTF-8" standalone="yes"?>
+<cp:coreProperties xmlns:cp="http://schemas.openxmlformats.org/package/2006/metadata/core-properties" xmlns:dc="http://purl.org/dc/elements/1.1/" xmlns:dcterms="http://purl.org/dc/terms/" xmlns:dcmitype="http://purl.org/dc/dcmitype/" xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance">
+  <dc:title>Gamma Links Export</dc:title>
+  <dc:creator>iSchool Recap Tool</dc:creator>
+</cp:coreProperties>"""
+    app_props = """<?xml version="1.0" encoding="UTF-8" standalone="yes"?>
+<Properties xmlns="http://schemas.openxmlformats.org/officeDocument/2006/extended-properties" xmlns:vt="http://schemas.openxmlformats.org/officeDocument/2006/docPropsVTypes">
+  <Application>iSchool Recap Tool</Application>
+</Properties>"""
+
+    out = BytesIO()
+    with zipfile.ZipFile(out, mode="w", compression=zipfile.ZIP_DEFLATED) as zf:
+        zf.writestr("[Content_Types].xml", content_types)
+        zf.writestr("_rels/.rels", package_rels)
+        zf.writestr("xl/workbook.xml", workbook)
+        zf.writestr("xl/_rels/workbook.xml.rels", workbook_rels)
+        zf.writestr("xl/worksheets/sheet1.xml", sheet_xml)
+        zf.writestr("xl/styles.xml", styles)
+        zf.writestr("docProps/core.xml", core)
+        zf.writestr("docProps/app.xml", app_props)
+    return out.getvalue()
 
 
 
@@ -742,5 +844,45 @@ def download_all_results(job_refs: list[str] = Query(default=[])):
     return StreamingResponse(
         zip_buffer,
         media_type="application/zip",
+        headers={"Content-Disposition": f"attachment; filename*=UTF-8''{encoded_name}"},
+    )
+
+
+@app.get("/api/export-links.xlsx")
+def export_links_excel(job_refs: list[str] = Query(default=[])):
+    _cleanup_jobs()
+    if not job_refs:
+        raise HTTPException(status_code=400, detail="No job references provided.")
+
+    rows: list[dict[str, str]] = []
+    for value in job_refs:
+        parsed = _parse_job_ref(value)
+        if not parsed:
+            continue
+        job_id, job_token = parsed
+        data = _get_job_data(job_id, job_token)
+        if not data:
+            continue
+        gamma_link = data.get("gamma_url") or ""
+        pdf_link = data.get("export_url") or data.get("result_url") or ""
+        if not gamma_link and data.get("status") != "completed":
+            continue
+        rows.append(
+            {
+                "name": data.get("original_filename") or f"{job_id}.pdf",
+                "gamma_link": gamma_link,
+                "pdf_link": pdf_link,
+            }
+        )
+
+    if not rows:
+        raise HTTPException(status_code=409, detail="No valid jobs with exportable links found.")
+
+    workbook_bytes = _build_links_workbook(rows)
+    filename = f"gamma-links-{int(_now())}.xlsx"
+    encoded_name = quote(filename)
+    return StreamingResponse(
+        BytesIO(workbook_bytes),
+        media_type="application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
         headers={"Content-Disposition": f"attachment; filename*=UTF-8''{encoded_name}"},
     )

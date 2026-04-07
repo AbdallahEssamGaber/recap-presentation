@@ -1,46 +1,433 @@
 <!doctype html>
-<html lang="ar" dir="rtl">
+<html lang="en" dir="ltr">
   <head>
     <meta charset="UTF-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1.0" />
     <title>iSchool Recap Generator</title>
     <link rel="icon" href="/ischool-logo.png" type="image/png" />
     <style>
-      body{font-family:Segoe UI,Tahoma,sans-serif;margin:0;background:#f5fbff;color:#13213a}
-      .top{position:sticky;top:0;background:#fff;border-bottom:1px solid #c9e1f4;padding:10px 16px;display:flex;justify-content:space-between;align-items:center;gap:12px;z-index:4}
-      .brand{display:flex;align-items:center;gap:10px}.brand img{width:40px;height:40px}
-      .btn{border:0;border-radius:9px;padding:9px 12px;font-weight:700;cursor:pointer}
-      .page{max-width:900px;margin:14px auto;padding:0 14px}.card{background:#fff;border:1px solid #c9e1f4;border-radius:12px;padding:14px}
-      .hidden{display:none}.row{display:flex;gap:8px;flex-wrap:wrap;align-items:center}
-      input[type=file]{border:1px solid #b1d1e6;border-radius:10px;padding:8px;background:#fff}
-      .list{display:grid;gap:8px;margin-top:12px}.item{border:1px solid #c9e1f4;border-radius:10px;padding:10px;background:#fff}
-      .bar{height:8px;background:#e5f2ff;border-radius:999px;overflow:hidden;margin-top:6px}.fill{height:100%;background:#056fec;width:0%}
-      .actions a{font-size:.85rem;font-weight:700;margin-left:8px}
+      :root {
+        --bg: #f4f9ff;
+        --text: #13213a;
+        --line: #bfddf5;
+        --card: #ffffff;
+        --primary: #0a69d8;
+        --primary2: #0052cc;
+        --ok: #15803d;
+        --danger: #b91c1c;
+      }
+      * {
+        box-sizing: border-box;
+      }
+      body {
+        font-family:
+          Segoe UI,
+          Tahoma,
+          sans-serif;
+        margin: 0;
+        background: radial-gradient(
+          circle at top right,
+          #e8f3ff 0,
+          #f4f9ff 38%,
+          #f0f7ff 100%
+        );
+        color: var(--text);
+      }
+      .top {
+        position: sticky;
+        top: 0;
+        background: #fff;
+        border-bottom: 1px solid var(--line);
+        padding: 12px 18px;
+        display: flex;
+        justify-content: space-between;
+        align-items: center;
+        gap: 12px;
+        z-index: 4;
+      }
+      .brand {
+        display: flex;
+        align-items: center;
+        gap: 10px;
+      }
+      .brand img {
+        width: 40px;
+        height: 40px;
+      }
+      .sub {
+        font-size: 0.82rem;
+        color: #4f637c;
+      }
+      .page {
+        max-width: 940px;
+        margin: 20px auto;
+        padding: 0 14px;
+      }
+      .card {
+        background: var(--card);
+        border: 1px solid var(--line);
+        border-radius: 16px;
+        padding: 18px;
+        box-shadow: 0 10px 30px rgba(35, 79, 122, 0.08);
+      }
+      .row {
+        display: flex;
+        gap: 10px;
+        flex-wrap: wrap;
+        align-items: center;
+      }
+      .uploader {
+        display: grid;
+        gap: 12px;
+      }
+      .drop {
+        position: relative;
+        border: 2px dashed #9ac7ef;
+        border-radius: 14px;
+        padding: 14px;
+        background: linear-gradient(180deg, #f9fcff, #f3f9ff);
+      }
+      .drop strong {
+        display: block;
+        margin-bottom: 4px;
+      }
+      .drop span {
+        font-size: 0.88rem;
+        color: #57708d;
+      }
+      .drop input[type="file"] {
+        position: absolute;
+        inset: 0;
+        opacity: 0;
+        cursor: pointer;
+      }
+      .btn {
+        border: 0;
+        border-radius: 10px;
+        padding: 10px 14px;
+        font-weight: 700;
+        cursor: pointer;
+        transition: all 0.2s ease;
+      }
+      .btn.primary {
+        background: linear-gradient(135deg, var(--primary), var(--primary2));
+        color: #fff;
+      }
+      .btn.secondary {
+        background: #e7f1ff;
+        color: #0a4e9a;
+      }
+      .btn:disabled {
+        opacity: 0.55;
+        cursor: not-allowed;
+      }
+      .files-meta {
+        font-size: 0.85rem;
+        color: #4d6782;
+      }
+      .list {
+        display: grid;
+        gap: 10px;
+        margin-top: 14px;
+      }
+      .item {
+        border: 1px solid var(--line);
+        border-radius: 12px;
+        padding: 12px;
+        background: #fff;
+      }
+      .bar {
+        height: 10px;
+        background: #deebfa;
+        border-radius: 999px;
+        overflow: hidden;
+        margin-top: 8px;
+        position: relative;
+      }
+      .fill {
+        height: 100%;
+        background: linear-gradient(90deg, #1f83eb, #0d64cf, #1f83eb);
+        width: 0%;
+        transition: width 0.75s cubic-bezier(0.22, 1, 0.36, 1);
+        background-size: 220px 100%;
+        animation: move 1.25s linear infinite;
+      }
+      .fill.ok {
+        background: #16a34a;
+        animation: none;
+      }
+      .fill.failed {
+        background: #dc2626;
+        animation: none;
+      }
+      .actions {
+        display: flex;
+        gap: 10px;
+        margin-top: 8px;
+        flex-wrap: wrap;
+      }
+      .actions a {
+        font-size: 0.86rem;
+        font-weight: 700;
+        color: #0a4e9a;
+        text-decoration: none;
+      }
+      .actions a:hover {
+        text-decoration: underline;
+      }
+      @keyframes move {
+        0% {
+          background-position: 0 0;
+        }
+        100% {
+          background-position: 220px 0;
+        }
+      }
+      @media (max-width: 720px) {
+        .row {
+          flex-direction: column;
+          align-items: stretch;
+        }
+        .btn {
+          width: 100%;
+        }
+      }
     </style>
   </head>
   <body>
     <div class="top">
-      <div class="brand"><img src="/ischool-logo.png" alt="logo" /><div><b>iSchool</b><div style="font-size:.8rem;color:#47627d">مولّد عروض المراجعة</div></div></div>
+      <div class="brand">
+        <img src="/ischool-logo.png" alt="logo" />
+        <div>
+          <b>iSchool</b>
+          <div class="sub">Recap Presentation Generator</div>
+        </div>
+      </div>
     </div>
     <div class="page">
       <section class="card">
-        <h3 style="margin:0 0 10px">رفع ملف PDF للمراجعة</h3>
-        <div class="row">
-          <input id="recapFiles" type="file" multiple accept="application/pdf,.pdf" />
-          <button id="recapStart" class="btn" style="background:#056fec;color:#fff">رفع الملفات</button>
+        <h3 style="margin: 0 0 12px">Upload Slides PDF</h3>
+        <div class="uploader">
+          <label class="drop">
+            <strong>Choose files</strong>
+            <span>Drop PDF files here or click to browse</span>
+            <input
+              id="recapFiles"
+              type="file"
+              multiple
+              accept="application/pdf,.pdf"
+            />
+          </label>
+          <div id="filesMeta" class="files-meta">No files selected.</div>
+        </div>
+        <div class="row" style="margin-top: 10px">
+          <button id="recapStart" class="btn primary" disabled>
+            Start Processing
+          </button>
+          <button id="downloadAll" class="btn secondary" disabled>
+            Download All (ZIP)
+          </button>
+          <button id="exportExcel" class="btn secondary" disabled>
+            Export Links (Excel)
+          </button>
         </div>
         <div id="recapList" class="list"></div>
       </section>
     </div>
     <script>
-      const recapFiles=document.getElementById("recapFiles"),recapStart=document.getElementById("recapStart"),recapList=document.getElementById("recapList");
-      let jobs=new Map(),es=null;
-      const stageMap={queued:8,gemini:40,gamma_create:66,gamma_poll:90,done:100,failed:100};
-      function p(v){return Math.max(4,Math.min(100,stageMap[v]||10))}
-      function stageLabel(s){const m={queued:"في الانتظار",gemini:"استخراج المحتوى",gamma_create:"إنشاء العرض",gamma_poll:"تجهيز الملف",done:"اكتمل",failed:"فشل"};return m[s]||s||""}
-      function renderJobs(){recapList.innerHTML="";jobs.forEach((j,id)=>{const d=document.createElement("div");d.className="item";const ok=j.status==="completed";d.innerHTML=`<div><b>${j.filename||"PDF"}</b></div><div>المرحلة: ${stageLabel(j.stage||j.status)}</div><div class="bar"><div class="fill" style="width:${p(j.stage)}%;${j.status==="failed"?"background:#dc2626":ok?"background:#16a34a":""}"></div></div>${j.error&&j.status!=="completed"?`<div style='color:#b42318;margin-top:6px'>${j.error}</div>`:""}<div class="actions" style="margin-top:8px;${ok?"":"display:none"}"><a href="${j.gamma_url||j.result_url||"#"}" target="_blank">فتح في Gamma</a><a href="${j.export_url||j.result_url||`/api/jobs/${id}/download?job_token=${encodeURIComponent(j.job_token||"")}`}" target="_blank">تحميل PDF</a></div>`;recapList.appendChild(d);});}
-      function startStream(){if(es){es.close();es=null}const refs=[];jobs.forEach((j,id)=>{if(j.job_token)refs.push(`${id}:${j.job_token}`)});if(!refs.length)return;const q=new URLSearchParams();refs.forEach(r=>q.append("job_refs",r));es=new EventSource(`/api/stream/jobs?${q.toString()}`);es.onmessage=(e)=>{try{const payload=JSON.parse(e.data||"{}");(payload.jobs||[]).forEach((it)=>{if(!it.job_id)return;jobs.set(it.job_id,{...jobs.get(it.job_id),...it,filename:it.original_filename||jobs.get(it.job_id)?.filename||"PDF"});});renderJobs();}catch{}}}
-      recapStart.onclick=async()=>{const files=[...(recapFiles.files||[])];if(!files.length)return;if(files.some(f=>!f.name.toLowerCase().endsWith(".pdf"))){alert("يُسمح بملفات PDF فقط.");return;}const fd=new FormData();files.forEach(f=>fd.append("files",f));recapStart.disabled=true;try{const r=await fetch("/api/upload",{method:"POST",body:fd});const d=await r.json();if(!r.ok)throw new Error(d.detail||"فشل الرفع.");(d.jobs||[]).forEach(j=>jobs.set(j.job_id,{filename:j.filename,job_token:j.job_token,status:"queued",stage:"queued"}));renderJobs();startStream();recapFiles.value="";}catch(e){alert(e.message||"فشل الرفع.");}finally{recapStart.disabled=false;}};
+      const recapFiles = document.getElementById("recapFiles");
+      const recapStart = document.getElementById("recapStart");
+      const recapList = document.getElementById("recapList");
+      const filesMeta = document.getElementById("filesMeta");
+      const downloadAll = document.getElementById("downloadAll");
+      const exportExcel = document.getElementById("exportExcel");
+
+      let jobs = new Map();
+      let es = null;
+      let isUploading = false;
+
+      const stageMap = {
+        queued: 8,
+        gemini: 40,
+        gamma_create: 66,
+        gamma_poll: 90,
+        done: 100,
+        failed: 100,
+      };
+
+      function progressByStage(stage) {
+        return Math.max(4, Math.min(100, stageMap[stage] || 10));
+      }
+
+      function stageLabel(stage) {
+        const labels = {
+          queued: "Queued",
+          gemini: "Extracting content",
+          gamma_create: "Creating presentation",
+          gamma_poll: "Preparing file",
+          done: "Completed",
+          failed: "Failed",
+        };
+        return labels[stage] || stage || "";
+      }
+
+      function updateUploadButton() {
+        const hasFiles = Boolean(recapFiles.files && recapFiles.files.length);
+        recapStart.disabled = isUploading || !hasFiles;
+      }
+
+      function updateFilesMeta() {
+        const count = recapFiles.files?.length || 0;
+        filesMeta.textContent = count
+          ? `${count} file${count > 1 ? "s" : ""} selected`
+          : "No files selected.";
+        updateUploadButton();
+      }
+
+      function getJobRefs(includeQueued = false) {
+        const refs = [];
+        jobs.forEach((job, id) => {
+          if (!job.job_token) return;
+          if (includeQueued || job.status === "completed")
+            refs.push(`${id}:${job.job_token}`);
+        });
+        return refs;
+      }
+
+      function updateBulkButtons() {
+        const completedCount = [...jobs.values()].filter(
+          (job) => job.status === "completed",
+        ).length;
+        downloadAll.disabled = completedCount === 0;
+        exportExcel.disabled = completedCount === 0;
+      }
+
+      function renderJobs() {
+        recapList.innerHTML = "";
+        jobs.forEach((job, id) => {
+          const item = document.createElement("div");
+          item.className = "item";
+          const completed = job.status === "completed";
+          const fillClass =
+            job.status === "failed"
+              ? "fill failed"
+              : completed
+                ? "fill ok"
+                : "fill";
+          item.innerHTML = `
+            <div><b>${job.filename || "PDF"}</b></div>
+            <div>Stage: ${stageLabel(job.stage || job.status)}</div>
+            <div class="bar"><div class="${fillClass}" style="width:${progressByStage(job.stage)}%"></div></div>
+            ${job.error && job.status !== "completed" ? `<div style='color:#b42318;margin-top:6px'>${job.error}</div>` : ""}
+            <div class="actions" style="${completed ? "" : "display:none"}">
+              <a href="${job.gamma_url || job.result_url || "#"}" target="_blank" rel="noopener">Open in Gamma</a>
+              <a href="${job.export_url || job.result_url || `/api/jobs/${id}/download?job_token=${encodeURIComponent(job.job_token || "")}`}" target="_blank" rel="noopener">Download PPTX</a>
+            </div>
+          `;
+          recapList.appendChild(item);
+        });
+        updateBulkButtons();
+      }
+
+      function startStream() {
+        if (es) {
+          es.close();
+          es = null;
+        }
+
+        const refs = [];
+        jobs.forEach((job, id) => {
+          if (job.job_token) refs.push(`${id}:${job.job_token}`);
+        });
+        if (!refs.length) return;
+
+        const query = new URLSearchParams();
+        refs.forEach((ref) => query.append("job_refs", ref));
+        es = new EventSource(`/api/stream/jobs?${query.toString()}`);
+        es.onmessage = (event) => {
+          try {
+            const payload = JSON.parse(event.data || "{}");
+            (payload.jobs || []).forEach((item) => {
+              if (!item.job_id) return;
+              jobs.set(item.job_id, {
+                ...jobs.get(item.job_id),
+                ...item,
+                filename:
+                  item.original_filename ||
+                  jobs.get(item.job_id)?.filename ||
+                  "PDF",
+              });
+            });
+            renderJobs();
+          } catch (_err) {}
+        };
+      }
+
+      recapFiles.addEventListener("change", updateFilesMeta);
+
+      downloadAll.onclick = () => {
+        const refs = getJobRefs(true);
+        if (!refs.length) return;
+        const query = new URLSearchParams();
+        refs.forEach((ref) => query.append("job_refs", ref));
+        window.location.href = `/api/download-all?${query.toString()}`;
+      };
+
+      exportExcel.onclick = () => {
+        const refs = getJobRefs(true);
+        if (!refs.length) return;
+        const query = new URLSearchParams();
+        refs.forEach((ref) => query.append("job_refs", ref));
+        window.location.href = `/api/export-links.xlsx?${query.toString()}`;
+      };
+
+      recapStart.onclick = async () => {
+        const files = [...(recapFiles.files || [])];
+        if (!files.length) return;
+
+        if (files.some((file) => !file.name.toLowerCase().endsWith(".pdf"))) {
+          alert("Only PDF files are allowed.");
+          return;
+        }
+
+        const formData = new FormData();
+        files.forEach((file) => formData.append("files", file));
+
+        isUploading = true;
+        recapStart.textContent = "Processing...";
+        updateUploadButton();
+
+        try {
+          const response = await fetch("/api/upload", {
+            method: "POST",
+            body: formData,
+          });
+          const data = await response.json();
+          if (!response.ok) throw new Error(data.detail || "Upload failed.");
+
+          (data.jobs || []).forEach((job) => {
+            jobs.set(job.job_id, {
+              filename: job.filename,
+              job_token: job.job_token,
+              status: "queued",
+              stage: "queued",
+            });
+          });
+
+          renderJobs();
+          startStream();
+          recapFiles.value = "";
+          updateFilesMeta();
+        } catch (error) {
+          alert(error.message || "Upload failed.");
+        } finally {
+          isUploading = false;
+          recapStart.textContent = "Start Processing";
+          updateUploadButton();
+        }
+      };
+
+      updateFilesMeta();
     </script>
   </body>
 </html>
