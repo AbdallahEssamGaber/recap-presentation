@@ -97,17 +97,21 @@ def _touch_jobs_locked() -> None:
 
 
 def _cleanup_jobs() -> None:
+    # Memory-only eviction. Without a database to restore evicted jobs from,
+    # dropping them would lose the results entirely, so keep everything.
+    if not _supabase_db_ready():
+        return
     cutoff = _now() - JOB_TTL_SECONDS
     with jobs_condition:
-        expired = []
+        stale = []
         for job_id, data in jobs.items():
             status = data.get("status")
             is_terminal = _is_terminal_status(status)
             if is_terminal and data.get("updated_at", 0) < cutoff:
-                expired.append(job_id)
-        if not expired:
+                stale.append(job_id)
+        if not stale:
             return
-        for job_id in expired:
+        for job_id in stale:
             jobs.pop(job_id, None)
         _touch_jobs_locked()
 
@@ -202,11 +206,6 @@ def _is_terminal_status(status: str | None) -> bool:
     return status in {"completed", "failed", "expired"}
 
 
-def _is_job_expired(data: dict) -> bool:
-    cutoff = _now() - JOB_TTL_SECONDS
-    return _is_terminal_status(data.get("status")) and float(data.get("updated_at", 0) or 0) < cutoff
-
-
 def _parse_job_ref(value: str) -> tuple[str, str] | None:
     if not value or ":" not in value:
         return None
@@ -278,9 +277,11 @@ def _db_update_job(job_id: str, job_token: str, fields: dict) -> None:
         logger.exception("Failed to update job %s in Supabase table %s", job_id, SUPABASE_JOBS_TABLE)
 
 
-def _db_get_job(job_id: str, job_token: str) -> dict | None:
+def _db_get_job(job_id: str, job_token: str) -> tuple[dict | None, bool]:
+    """Return (row, query_ok). query_ok False means the lookup could not run
+    (DB not configured or request failed), so a missing row is not authoritative."""
     if not _supabase_db_ready():
-        return None
+        return None, False
 
     try:
         response = requests.get(
@@ -297,39 +298,40 @@ def _db_get_job(job_id: str, job_token: str) -> dict | None:
         response.raise_for_status()
         rows = response.json()
         if not rows:
-            return None
+            return None, True
         row = rows[0]
         row["id"] = row.get("id") or job_id
-        return row
+        return row, True
     except Exception:
         logger.exception("Failed to fetch job %s from Supabase table %s", job_id, SUPABASE_JOBS_TABLE)
-        return None
+        return None, False
 
 
-def _get_job_data(job_id: str, job_token: str | None) -> dict | None:
+def _get_job_data(job_id: str, job_token: str | None) -> tuple[dict | None, bool]:
+    """Return (data, authoritative). When data is None, authoritative True means
+    the job definitely does not exist; False means the lookup was inconclusive
+    (e.g. transient DB error) and callers should not report the job as gone."""
     if not job_token:
-        return None
+        return None, True
 
     with jobs_condition:
         data = jobs.get(job_id)
-        if data:
-            if data.get("job_token") != job_token:
-                data = None
-            else:
-                payload = dict(data)
-                if _is_job_expired(payload):
-                    return None
-                return payload
+        if data and data.get("job_token") == job_token:
+            return dict(data), True
 
-    row = _db_get_job(job_id, job_token)
-    if not row or _is_job_expired(row):
-        return None
+    row, query_ok = _db_get_job(job_id, job_token)
+    if not row:
+        return None, query_ok
 
-    with jobs_condition:
-        jobs[job_id] = dict(row)
-        _touch_jobs_locked()
+    # Cache only terminal rows: non-terminal jobs are still being updated by the
+    # process running the pipeline, so re-read them from the DB each time to
+    # avoid serving a stale snapshot forever.
+    if _is_terminal_status(row.get("status")):
+        with jobs_condition:
+            jobs[job_id] = dict(row)
+            _touch_jobs_locked()
 
-    return dict(row)
+    return dict(row), True
 
 
 def _job_download_name(job: dict, fallback: str = "gamma-result") -> str:
@@ -708,9 +710,11 @@ def upload_from_storage(background_tasks: BackgroundTasks, payload: StorageUploa
 @app.get("/api/jobs/{job_id}")
 def get_job(job_id: str, job_token: str = Query(default="")) -> JSONResponse:
     _cleanup_jobs()
-    payload = _get_job_data(job_id, job_token)
+    payload, authoritative = _get_job_data(job_id, job_token)
     if not payload:
-        raise HTTPException(status_code=404, detail="Job not found or expired.")
+        if not authoritative:
+            raise HTTPException(status_code=503, detail="Job status is temporarily unavailable. Try again.")
+        raise HTTPException(status_code=404, detail="Job not found.")
     return JSONResponse(_job_response_payload(job_id, payload))
 
 
@@ -736,19 +740,23 @@ def stream_jobs(job_refs: list[str] = Query(default=[])) -> StreamingResponse:
 
             snapshot = []
             for ref in refs:
-                data = _get_job_data(ref.job_id, ref.job_token)
+                data, authoritative = _get_job_data(ref.job_id, ref.job_token)
                 if not data:
-                    snapshot.append(
-                        {
-                            "job_id": ref.job_id,
-                            "status": "expired",
-                            "stage": "expired",
-                            "error": "Job not found or expired.",
-                            "error_details": None,
-                            "gamma_url": None,
-                            "result_url": None,
-                        }
-                    )
+                    # Only report a job as gone when we know for sure. A transient
+                    # lookup failure must not flip a running job to a dead state
+                    # in the UI, so skip it and keep the client's last known state.
+                    if authoritative:
+                        snapshot.append(
+                            {
+                                "job_id": ref.job_id,
+                                "status": "failed",
+                                "stage": "failed",
+                                "error": "Job not found. It may have been lost after a server restart.",
+                                "error_details": None,
+                                "gamma_url": None,
+                                "result_url": None,
+                            }
+                        )
                     continue
                 snapshot.append(_job_response_payload(ref.job_id, data))
 
@@ -774,9 +782,11 @@ def stream_jobs(job_refs: list[str] = Query(default=[])) -> StreamingResponse:
 @app.get("/api/jobs/{job_id}/download")
 def download_result(job_id: str, job_token: str = Query(default="")):
     _cleanup_jobs()
-    payload = _get_job_data(job_id, job_token)
+    payload, authoritative = _get_job_data(job_id, job_token)
     if not payload:
-        raise HTTPException(status_code=404, detail="Job not found or expired.")
+        if not authoritative:
+            raise HTTPException(status_code=503, detail="Job status is temporarily unavailable. Try again.")
+        raise HTTPException(status_code=404, detail="Job not found.")
 
     if payload.get("status") != "completed":
         raise HTTPException(status_code=409, detail="Job is not completed yet.")
@@ -813,7 +823,7 @@ def download_all_results(job_refs: list[str] = Query(default=[])):
         if not parsed:
             continue
         job_id, job_token = parsed
-        data = _get_job_data(job_id, job_token)
+        data, _authoritative = _get_job_data(job_id, job_token)
         if data and data.get("status") == "completed":
             completed_jobs.append((job_id, dict(data)))
 
@@ -860,7 +870,7 @@ def export_links_excel(job_refs: list[str] = Query(default=[])):
         if not parsed:
             continue
         job_id, job_token = parsed
-        data = _get_job_data(job_id, job_token)
+        data, _authoritative = _get_job_data(job_id, job_token)
         if not data:
             continue
         gamma_link = data.get("gamma_url") or ""
